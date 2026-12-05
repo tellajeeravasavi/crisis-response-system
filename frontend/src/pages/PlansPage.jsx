@@ -1,0 +1,353 @@
+import React, { useState, useEffect } from 'react';
+import { planApi, incidentApi } from '../api';
+import { StatusBadge } from '../components/StatusBadge';
+import { Modal } from '../components/Modal';
+import { useAuth } from '../auth/AuthContext';
+
+export const PlansPage = () => {
+  const [incidents, setIncidents] = useState([]);
+  const [selectedIncidentId, setSelectedIncidentId] = useState('');
+  const [currentPlan, setCurrentPlan] = useState(null);
+  const [planVersions, setPlanVersions] = useState([]);
+  const [explanation, setExplanation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [showExplainModal, setShowExplainModal] = useState(false);
+  const { hasAnyRole } = useAuth();
+
+  useEffect(() => {
+    loadIncidents();
+  }, []);
+
+  useEffect(() => {
+    if (selectedIncidentId) {
+      loadIncidentPlans(selectedIncidentId);
+    }
+  }, [selectedIncidentId]);
+
+  const loadIncidents = async () => {
+    try {
+      const res = await incidentApi.list();
+      const list = res.data.content || res.data || [];
+      setIncidents(list);
+      if (list.length > 0) {
+        setSelectedIncidentId(list[0].id);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadIncidentPlans = async (incId) => {
+    try {
+      const [latestRes, versionsRes] = await Promise.allSettled([
+        planApi.latest(incId),
+        planApi.listVersions(incId)
+      ]);
+      if (latestRes.status === 'fulfilled') setCurrentPlan(latestRes.value.data);
+      else setCurrentPlan(null);
+
+      if (versionsRes.status === 'fulfilled') setPlanVersions(versionsRes.value.data || []);
+      else setPlanVersions([]);
+    } catch {
+      setCurrentPlan(null);
+    }
+  };
+
+  const handleGeneratePlan = async () => {
+    if (!selectedIncidentId) return;
+    setGenerating(true);
+    try {
+      const res = await planApi.generate(selectedIncidentId);
+      setCurrentPlan(res.data);
+      loadIncidentPlans(selectedIncidentId);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to generate plan. Ensure incident has affected zones and road network.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleApprovePlan = async (planId) => {
+    try {
+      await planApi.approvePlan(planId);
+      loadIncidentPlans(selectedIncidentId);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to approve plan');
+    }
+  };
+
+  const handleCancelPlan = async (planId) => {
+    try {
+      await planApi.cancelPlan(planId);
+      loadIncidentPlans(selectedIncidentId);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to cancel plan');
+    }
+  };
+
+  const handleExplainPlan = async (planId) => {
+    try {
+      const res = await planApi.explainPlan(planId);
+      setExplanation(res.data);
+      setShowExplainModal(true);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to fetch explanation');
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Response Plans & Resource Optimizer</h1>
+          <p className="page-subtitle">Priority-ordered greedy optimizer with baseline guarantee & Explain Plan (Phase 8)</p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+          <select
+            className="form-select"
+            value={selectedIncidentId}
+            onChange={(e) => setSelectedIncidentId(e.target.value)}
+            style={{ minWidth: '240px' }}
+          >
+            {incidents.map(i => (
+              <option key={i.id} value={i.id}>{i.title}</option>
+            ))}
+          </select>
+
+          {hasAnyRole('ADMIN', 'RESPONSE_COORDINATOR') && (
+            <button className="btn btn-primary" onClick={handleGeneratePlan} disabled={generating}>
+              {generating ? 'Optimizing...' : '⚡ Generate New Plan'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {currentPlan ? (
+        <div>
+          {/* Plan Header Card */}
+          <div className="card" style={{ borderLeft: '4px solid #3b82f6' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <h2 style={{ fontSize: '1.4rem', fontWeight: '700', color: '#fff' }}>
+                    Plan Version {currentPlan.summary.version}
+                  </h2>
+                  <StatusBadge status={currentPlan.summary.status} />
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Algorithm: {currentPlan.summary.algorithm}
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                  Generated by: {currentPlan.summary.generatedBy || 'System'} &bull;
+                  {currentPlan.summary.createdAt ? new Date(currentPlan.summary.createdAt).toLocaleString() : ''}
+                  {currentPlan.summary.approvedBy && ` • Approved by ${currentPlan.summary.approvedBy}`}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => handleExplainPlan(currentPlan.summary.id)}
+                >
+                  🔍 Explain Plan
+                </button>
+
+                {hasAnyRole('ADMIN', 'RESPONSE_COORDINATOR') && currentPlan.summary.status === 'DRAFT' && (
+                  <button
+                    className="btn btn-success"
+                    onClick={() => handleApprovePlan(currentPlan.summary.id)}
+                  >
+                    ✓ Approve Plan
+                  </button>
+                )}
+
+                {hasAnyRole('ADMIN', 'RESPONSE_COORDINATOR') && currentPlan.summary.status === 'APPROVED' && (
+                  <button
+                    className="btn btn-danger"
+                    onClick={() => handleCancelPlan(currentPlan.summary.id)}
+                  >
+                    Cancel Plan (Release Resources)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Metrics Row */}
+            <div className="grid-cols-4" style={{ marginTop: '20px' }}>
+              <div style={{ backgroundColor: 'var(--bg-input)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>ZONES SERVED</div>
+                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#fff' }}>{currentPlan.summary.zonesCount}</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-input)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>AVG RESPONSE TIME</div>
+                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#60a5fa' }}>{currentPlan.summary.averageResponseMinutes} min</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-input)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>WORST RESPONSE TIME</div>
+                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#f59e0b' }}>{currentPlan.summary.worstResponseMinutes} min</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg-input)', padding: '12px', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>RESOURCE SHORTFALLS</div>
+                <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: currentPlan.summary.shortfallZones > 0 ? '#ef4444' : '#10b981' }}>
+                  {currentPlan.summary.shortfallZones} Zones
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Zone Allocation Items */}
+          <div className="card">
+            <div className="card-title">
+              <span>Allocated Operations per Zone</span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {currentPlan.items && currentPlan.items.map((item) => (
+                <div
+                  key={item.id || item.zoneId}
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '18px'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <span style={{
+                        background: '#3b82f6',
+                        color: '#fff',
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '50%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 'bold',
+                        fontSize: '0.85rem'
+                      }}>
+                        #{item.rank}
+                      </span>
+                      <strong style={{ fontSize: '1.1rem', color: '#fff' }}>{item.zoneName}</strong>
+                      <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        Priority: {item.priorityScore.toFixed(1)} ({item.priorityClass})
+                      </span>
+                    </div>
+
+                    <div style={{ fontWeight: 'bold', color: '#60a5fa' }}>
+                      ⏱️ Est. Response: {item.estimatedResponseMinutes} min
+                    </div>
+                  </div>
+
+                  <div className="grid-cols-2" style={{ gap: '14px', fontSize: '0.85rem' }}>
+                    <div>
+                      <div style={{ color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: '600' }}>
+                        Ambulances ({item.ambulances.length} assigned / {item.demand.ambulances} needed):
+                      </div>
+                      <div style={{ color: '#fff' }}>
+                        {item.ambulances.length > 0 ? (
+                          item.ambulances.map((a, i) => (
+                            <span key={i} className="badge badge-assigned" style={{ marginRight: '6px', marginBottom: '4px' }}>
+                              {a.label} ({a.travelMinutes} min)
+                            </span>
+                          ))
+                        ) : (
+                          <span style={{ color: '#ef4444' }}>None available (Shortfall)</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div style={{ color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: '600' }}>
+                        Rescue Teams ({item.rescueTeams.length} assigned / {item.demand.rescueTeams} needed):
+                      </div>
+                      <div style={{ color: '#fff' }}>
+                        {item.rescueTeams.length > 0 ? (
+                          item.rescueTeams.map((t, i) => (
+                            <span key={i} className="badge badge-assigned" style={{ marginRight: '6px', marginBottom: '4px' }}>
+                              {t.label} ({t.travelMinutes} min)
+                            </span>
+                          ))
+                        ) : (
+                          <span style={{ color: '#ef4444' }}>None available (Shortfall)</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid rgba(51,65,85,0.4)', display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    <div>
+                      🏥 Designated Hospital: <strong style={{ color: '#fff' }}>{item.hospital ? item.hospital.name : 'None'}</strong>
+                      {item.hospital && ` (${item.hospital.travelMinutes} min, score: ${item.hospital.score})`}
+                    </div>
+                    <div>
+                      🎪 Evacuation Shelter: <strong style={{ color: '#fff' }}>{item.shelter ? item.shelter.name : 'None'}</strong>
+                      {item.shelter && ` (${item.shelter.travelMinutes} min, score: ${item.shelter.score})`}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="card" style={{ textAlign: 'center', padding: '40px' }}>
+          <div style={{ fontSize: '2rem', marginBottom: '10px' }}>📋</div>
+          <h3 style={{ color: '#fff' }}>No Active Response Plan</h3>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '4px', marginBottom: '16px' }}>
+            Click "Generate New Plan" to run the priority-ordered greedy allocation algorithm across all affected zones.
+          </p>
+          {hasAnyRole('ADMIN', 'RESPONSE_COORDINATOR') && (
+            <button className="btn btn-primary" onClick={handleGeneratePlan} disabled={generating}>
+              {generating ? 'Optimizing...' : '⚡ Generate Response Plan'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Explain Plan Modal */}
+      <Modal
+        isOpen={showExplainModal}
+        onClose={() => setShowExplainModal(false)}
+        title="Explain Plan: Transparent Decision Rationale"
+        maxWidth="750px"
+      >
+        {explanation && (
+          <div>
+            <div style={{
+              backgroundColor: 'rgba(59, 130, 246, 0.1)',
+              border: '1px solid rgba(59, 130, 246, 0.3)',
+              padding: '14px',
+              borderRadius: 'var(--radius-sm)',
+              marginBottom: '20px',
+              fontSize: '0.85rem',
+              color: '#93c5fd'
+            }}>
+              <strong>Optimizer Summary:</strong> {explanation.summary}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {explanation.zones && explanation.zones.map((z, idx) => (
+                <div key={idx} style={{ backgroundColor: 'var(--bg-input)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <strong style={{ color: '#fff', fontSize: '1rem' }}>Rank #{z.rank}: {z.zoneName}</strong>
+                  </div>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                    {z.headline}
+                  </p>
+                  <ul style={{ paddingLeft: '18px', fontSize: '0.8rem', color: '#e2e8f0', lineHeight: '1.6' }}>
+                    {z.decisions && z.decisions.map((dec, dIdx) => (
+                      <li key={dIdx} style={{ marginBottom: '4px' }}>{dec}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+};

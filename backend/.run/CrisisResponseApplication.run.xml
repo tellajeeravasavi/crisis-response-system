@@ -1,0 +1,19 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="CrisisResponseApplication" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.project.crisisresponse.CrisisResponseApplication" />
+    <module name="crisis-response-backend" />
+    <envs>
+      <env name="DB_URL" value="jdbc:postgresql://localhost:5432/crisis_response" />
+      <env name="DB_USERNAME" value="crisis_user" />
+      <env name="DB_PASSWORD" value="change_this_password" />
+      <env name="JWT_SECRET" value="local-development-only-secret-change-me-0123456789" />
+      <env name="BOOTSTRAP_ADMIN_EMAIL" value="admin@crisis.local" />
+      <env name="BOOTSTRAP_ADMIN_PASSWORD" value="Admin@12345" />
+      <env name="BOOTSTRAP_DEMO_USERS" value="true" />
+      <env name="BOOTSTRAP_DEMO_PASSWORD" value="Demo@12345" />
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
