@@ -32,12 +32,17 @@ public class MlClient {
         this.priorityScorer = priorityScorer;
         this.demandEstimator = demandEstimator;
 
+        String normalizedUrl = mlServiceUrl != null ? mlServiceUrl.trim() : "http://ml-service:8000";
+        if (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://")) {
+            normalizedUrl = "http://" + normalizedUrl;
+        }
+
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(5));
 
         this.restClient = RestClient.builder()
-                .baseUrl(mlServiceUrl)
+                .baseUrl(normalizedUrl)
                 .requestFactory(factory)
                 .build();
     }

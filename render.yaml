@@ -1,0 +1,91 @@
+version: "1"
+
+databases:
+  - name: crisishub-db
+    databaseName: crisis_response
+    user: crisis_user
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  # 1. FastAPI Machine Learning Microservice (Docker)
+  - type: web
+    name: crisishub-ml-service
+    runtime: docker
+    rootDir: ml-service
+    plan: free
+    healthCheckPath: /health
+
+  # 2. Spring Boot 3.3.5 REST API Backend (Docker)
+  - type: web
+    name: crisishub-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: crisishub-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: crisishub-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: crisishub-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: crisishub-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: crisishub-db
+          property: password
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRATION_MINUTES
+        value: "60"
+      - key: CORS_ALLOWED_ORIGINS
+        value: "https://*.onrender.com,http://localhost:3000,http://localhost:5173"
+      - key: ML_SERVICE_URL
+        value: "https://crisishub-ml-service.onrender.com"
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        value: "admin@crisis.local"
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        value: "Admin@12345"
+      - key: BOOTSTRAP_DEMO_USERS
+        value: "true"
+      - key: BOOTSTRAP_DEMO_PASSWORD
+        value: "Demo@12345"
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Djava.net.preferIPv4Stack=true"
+      # Optional SMTP settings for live 2FA OTP emails (set in Render Dashboard)
+      - key: MAIL_HOST
+        value: "smtp.gmail.com"
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+
+  # 3. React 18 + Vite Frontend (Static Site + SPA Routing)
+  - type: web
+    name: crisishub-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # If Render appends a suffix to your backend domain, update this URL and trigger a Manual Deploy
+      - key: VITE_API_BASE_URL
+        value: "https://crisishub-backend.onrender.com"

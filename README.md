@@ -81,6 +81,24 @@ Created automatically on first startup when `BOOTSTRAP_DEMO_USERS=true` in `.env
 
 ---
 
+## Cloud Deployment (Render Blueprint)
+
+This repository includes a [`render.yaml`](render.yaml) Blueprint to deploy all 4 components on **Render**:
+- `crisishub-db` (PostgreSQL 16 with `pgvector` support)
+- `crisishub-ml-service` (FastAPI Docker service)
+- `crisishub-backend` (Spring Boot Docker service)
+- `crisishub-frontend` (React + Vite Static Site)
+
+### Steps to Deploy on Render
+1. Open [Render Dashboard](https://dashboard.render.com) and click **New +** -> **Blueprint**.
+2. Connect your GitHub account and select **`tellajeeravasavi/crisis-response-system`**.
+3. Click **Apply** to provision the database, ML service, backend, and static frontend.
+4. *(If Render adds a unique suffix to service URLs, e.g. `crisishub-backend-xxxx.onrender.com`)*:
+   - Update `VITE_API_BASE_URL` on **`crisishub-frontend`** to your actual backend `https://...onrender.com` URL and run **Manual Deploy -> Clear build cache & deploy**.
+   - Update `ML_SERVICE_URL` on **`crisishub-backend`** to your actual ML service `https://...onrender.com` URL if needed.
+
+---
+
 ## Local Development Setup
 
 ### IntelliJ IDEA (Backend)
